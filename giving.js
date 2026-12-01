@@ -187,6 +187,29 @@ Promise.all([
           ? `<div class="back-sec"><p class="unavailable-note">No Form 990 found in the IRS electronic filing archive. Churches and many religious ministries are not required to file one, so detailed spending figures are not public for this organization.</p></div>`
           : `<div class="back-sec"><p class="unavailable-note">This organization's latest Form 990 could not be read, so spending details are not shown.</p></div>`;
       }
+      // Scorecard: how efficient with money, and how many people reached per dollar
+      {
+        const cl = esc(tagLabel[org.cause] || org.cause);
+        const sc = [];
+        if (d.eff_pct != null) sc.push(tile('Program spending share', pct0(d.program_ratio), 'better than ' + d.eff_pct + '% of ' + cl + ' organizations'));
+        if (d.cost_pct != null && d.cost_to_raise != null) sc.push(tile('Cost to raise $1', '$' + d.cost_to_raise.toFixed(2), 'better than ' + d.cost_pct + '% of ' + cl + ' organizations'));
+        if (d.health_score != null) sc.push(tile('Financial health', d.health_score + ' / 100', d.health_pct != null ? 'better than ' + d.health_pct + '% of ' + cl + ' organizations' : 'reserves and governance'));
+        if (d.reach_cpp != null && d.reach_pct != null) sc.push(tile('Cost per person reached', money0(d.reach_cpp), 'lower than ' + d.reach_pct + '% of ' + cl + ' organizations'));
+        if (sc.length) {
+          h += `<div class="back-sec"><h3>Scorecard</h3><div class="dt-grid">${sc.join('')}</div>
+            <p class="unavailable-note">Compared with other ${cl} organizations NCF has granted to. Financial health averages cash reserves (3 to 24 months of spending is best) and governance checks (audit, conflict-of-interest and whistleblower policies, audit committee, independent board).</p></div>`;
+        }
+        if (d.outcomes && d.outcomes.length) {
+          h += `<div class="back-sec"><h3>Reported results</h3><ul class="progs">` + d.outcomes.map(o =>
+            `<li><strong>${num0(o.count)} ${esc(o.label)}</strong> in the year${o.cost_each != null ? ` <span class="prog-cost">(about ${o.cost_each < 10 ? '$' + o.cost_each.toFixed(2) : money0(o.cost_each)} of program spending each${o.cost_pct != null ? '; lower than ' + o.cost_pct + '% of organizations reporting the same result' : ''})</span>` : ''}<br><span class="source-detail">${esc(tidy(o.from, 200))}</span></li>`).join('') +
+            `</ul><p class="unavailable-note">Taken from the organization's own Form 990 and not audited. Cost is the program's spending divided by the count, so it is approximate.</p></div>`;
+        }
+        if (d.reach_cpp != null) {
+          h += `<div class="back-sec"><h3>People reached, as the organization reports it</h3>
+            <p>About <strong>${num0(d.reach_people)}</strong> people across its programs, or about <strong>${money0(d.reach_cpp)}</strong> of program spending per person${d.reach_conf === 'high' ? '' : ' (rough: several programs combined)'}.</p>
+            <p class="unavailable-note">Counts come from the organization's own Form 990 and are not audited. This measures how many people were reached, not how much their lives changed.</p></div>`;
+        }
+      }
       // Efficiency
       if (d.program_ratio != null) {
         const p = d.program_ratio, a = d.admin_ratio || 0, f = d.fundraising_ratio || 0;
@@ -196,10 +219,7 @@ Promise.all([
             <span class="sb-prog" style="flex:${p}"></span><span class="sb-admin" style="flex:${a}"></span><span class="sb-fund" style="flex:${f}"></span>${rest > 0.005 ? `<span class="sb-rest" style="flex:${rest}"></span>` : ''}
           </div>
           <p class="splitkey"><span class="k-prog">Programs ${pct0(p)}</span><span class="k-admin">Administration ${pct0(d.admin_ratio)}</span><span class="k-fund">Fundraising ${pct0(d.fundraising_ratio)}</span></p>
-          <div class="dt-grid">
-            ${d.cost_to_raise != null ? tile('Cost to raise $1', '$' + d.cost_to_raise.toFixed(2)) : ''}
-            ${d.eff_pct != null ? tile('Program spending share', 'Higher than ' + d.eff_pct + '%', 'of listed ' + esc(tagLabel[org.cause] || org.cause) + ' organizations') : ''}
-          </div></div>`;
+          ${d.cost_to_raise != null && d.cost_pct == null ? `<div class="dt-grid">${tile('Cost to raise $1', '$' + d.cost_to_raise.toFixed(2))}</div>` : ''}</div>`;
       }
       // Financial health
       const fin = [];
@@ -280,6 +300,7 @@ Promise.all([
       const tag = `<span class="tag ${tagClass[org.cause] || 'tag-community'}">${tagLabel[org.cause] || esc(org.cause)}</span>`;
       const chip = org.ncf_rank
         ? `<span class="ncf-chip" title="Rank among ${org.ncf_rank_of.toLocaleString()} organizations NCF has granted to, 2013 to 2024">NCF #${org.ncf_rank.toLocaleString()}</span>` : '';
+      const ecfaChip = org.ecfa ? '<span class="ecfa-chip" title="Accredited member of the Evangelical Council for Financial Accountability">ECFA member</span>' : '';
       let body;
       if (impact) {
         body = `<p>Your $${donation} ${impactText(org, donation)}</p>`;
@@ -293,7 +314,7 @@ Promise.all([
       card.innerHTML = `
         <div class="flip-card-inner">
           <div class="flip-card-front">
-            <div class="card-header-row">${tag}${chip}<button class="flip-btn" aria-label="Show details">ⓘ</button></div>
+            <div class="card-header-row">${tag}${chip}${ecfaChip}<button class="flip-btn" aria-label="Show details">ⓘ</button></div>
             <h2>${org.name}</h2>${body}
           </div>
           <div class="flip-card-back">
