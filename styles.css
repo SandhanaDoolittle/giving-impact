@@ -789,3 +789,5 @@ body {
 .progs li { margin-bottom: 5px; } .prog-cost { color: var(--ink-muted); }
 .badge-ecfa { display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 700; letter-spacing: .3px; padding: 2px 7px; border-radius: 3px; background: var(--forest); color: #fff; }
 .back-links { margin-top: 12px; font-size: 12px; } .back-links a { color: var(--page-bg); }
+
+.ecfa-chip { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .3px; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--forest); color: var(--forest); background: transparent; white-space: nowrap; }
