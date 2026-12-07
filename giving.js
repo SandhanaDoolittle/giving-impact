@@ -8,8 +8,18 @@ Promise.all([
     let showAll = false;          // false = NCF grantees only
     let otherLoaded = false;
     let sortMode = 'ncf';
-    let regionFilter = 'all', popFilter = 'all', minSpend = 0, countryFilter = '', catFilter = 'all', ecfaOnly = false;
+    let regionFilter = 'all', popFilter = 'all', minSpend = 0, countryFilter = '', catFilter = 'all', ecfaOnly = false, picksOnly = false;
     // Proof metrics: the three numbers that show whether work in each category is actually working
+    // Cam's own list: EIN -> note shown on the card
+    const PICKS = {
+      '232836648': 'Your list: HOPE International (Lancaster, PA), Christian microfinance and savings groups. Full 990 data not loaded yet; run build_details.py on your Mac to add it.',
+      '460995331': 'Your list: Zambia Project. Confirm this is the right one (this EIN is the Zambia Project working on churches and villages in Western Province).',
+      '204002786': 'Your list: Forgotten Voices, Southern Africa. Its board voted to close as of Aug 31, 2024 for lack of funding, so confirm it is still operating before giving.',
+      '911886289': 'Your list: ICM (International Care Ministries), Philippines, Uganda, Guatemala. Friend of the leader, can absorb money, reports data.',
+      '541256309': 'Your list: Entrust, Richard Beaumont. Mercy ministry needs attached to church-planting.',
+      '411720155': 'Your list: Venture. Not for their grant-giving, for meals. Confirm this is the right Venture.',
+      '954630328': 'Your list: Fountain of Hope. Confirm this is the right one (this Georgia organization focuses on food, knowledge and the Word).'
+    };
     const PROOF = {
       mnch: { name: 'Maternal, newborn and child health', m: [
         ['skilled_birth', 'Births attended by a skilled provider, and prenatal visits per mother', 'R'],
@@ -95,6 +105,10 @@ Promise.all([
     const TIER = { R: 'Key metric', B: 'Bonus', A: 'Ask the ministry' };
     const catTags = (catData && catData.tags) || {}, catRes = (catData && catData.research) || {};
     function proofHtml(org) {
+      const pk = PICKS[String(org.ein)] ? '<div class="back-sec"><p class="unavailable-note"><b>' + esc(PICKS[String(org.ein)]) + '</b></p></div>' : '';
+      return pk + proofCore(org);
+    }
+    function proofCore(org) {
       const t = catTags[String(org.ein)]; if (!t || !PROOF[t.cat]) return '';
       const P = PROOF[t.cat], r = catRes[String(org.ein)] || {};
       let have = 0, keyHave = 0, keyN = 0;
@@ -410,6 +424,7 @@ Promise.all([
       const tag = `<span class="tag ${tagClass[org.cause] || 'tag-community'}">${tagLabel[org.cause] || esc(org.cause)}</span>`;
       const chip = org.ncf_rank
         ? `<span class="ncf-chip" title="Rank among ${org.ncf_rank_of.toLocaleString()} organizations NCF has granted to, 2013 to 2024">NCF #${org.ncf_rank.toLocaleString()}</span>` : '';
+      const pickChip = PICKS[String(org.ein)] ? '<span class="ecfa-chip" style="background:#E8A33D;color:#2b2b2b">On your list</span>' : '';
       const ecfaChip = org.ecfa ? '<span class="ecfa-chip" title="Accredited member of the Evangelical Council for Financial Accountability">ECFA member</span>' : '';
       let body;
       if (impact) {
@@ -424,7 +439,7 @@ Promise.all([
       card.innerHTML = `
         <div class="flip-card-inner">
           <div class="flip-card-front">
-            <div class="card-header-row">${tag}${chip}${ecfaChip}<button class="flip-btn" aria-label="Show details">ⓘ</button></div>
+            <div class="card-header-row">${tag}${chip}${pickChip}${ecfaChip}<button class="flip-btn" aria-label="Show details">ⓘ</button></div>
             <h2>${org.name}</h2>${body}<button class="sl-btn" type="button">+ Shortlist</button>
           </div>
           <div class="flip-card-back">
@@ -456,13 +471,14 @@ Promise.all([
 
       let filtered = orgs.filter(org => {
         if (org.pass_through) return false;
-        if (!showAll && !org.ncf) return false;
+        if (!showAll && !org.ncf && !PICKS[String(org.ein)] && !(ecfaOnly && org.ecfa)) return false;
         if (hideUnavailable && org.data_available === false) return false;
         if (hideEstimates && org.data_available !== false && org.confidence === 'low') return false;
         if (christianOnly && !org.is_christian) return false;
         if (currentCause !== 'all' && org.cause !== currentCause) return false;
         if (catFilter !== 'all') { const t = catTags[String(org.ein)]; if (!t || t.cat !== catFilter) return false; }
         if (ecfaOnly && !org.ecfa) return false;
+        if (picksOnly && !PICKS[String(org.ein)]) return false;
         if (countryFilter && !(org.ctry && org.ctry.indexOf(countryFilter) !== -1)) return false;
         if (regionFilter === 'us' && (org.intl || (org.reg && org.reg.length))) return false;
         if (regionFilter === 'intl' && !org.intl) return false;
@@ -752,6 +768,8 @@ Promise.all([
       if (el) el.addEventListener('change', e => { set(e.target.value); shownCount = PAGE; display(Number(input.value)); });
     });
 
+    const picksBox = document.getElementById('picks-only');
+    if (picksBox) picksBox.addEventListener('change', () => { picksOnly = picksBox.checked; shownCount = PAGE; display(Number(input.value)); });
     const ecfaBox = document.getElementById('ecfa-only');
     if (ecfaBox) ecfaBox.addEventListener('change', () => { ecfaOnly = ecfaBox.checked; shownCount = PAGE; display(Number(input.value)); });
 
