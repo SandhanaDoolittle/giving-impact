@@ -1,12 +1,111 @@
 Promise.all([
   fetch('metrics.json').then(r => r.json()),
-  fetch('ncf_orgs.json').then(r => r.json()).catch(() => [])
+  fetch('ncf_orgs.json').then(r => r.json()).catch(() => []),
+  fetch('categories.json').then(r => r.json()).catch(() => ({ tags: {}, research: {} }))
 ])
-  .then(([baseOrgs, ncfOrgs]) => {
+  .then(([baseOrgs, ncfOrgs, catData]) => {
     let orgs = baseOrgs.concat(ncfOrgs);
     let showAll = false;          // false = NCF grantees only
     let otherLoaded = false;
     let sortMode = 'ncf';
+    let regionFilter = 'all', popFilter = 'all', minSpend = 0, countryFilter = '', catFilter = 'all', ecfaOnly = false;
+    // Proof metrics: the three numbers that show whether work in each category is actually working
+    const PROOF = {
+      mnch: { name: 'Maternal, newborn and child health', m: [
+        ['skilled_birth', 'Births attended by a skilled provider, and prenatal visits per mother', 'R'],
+        ['complications', 'Maternal complication rate (for example hemorrhage) and maternal deaths', 'B'],
+        ['prenatal4', 'Enrolled mothers completing at least four prenatal visits', 'A']] },
+      nutrition: { name: 'Nutrition (pregnancy through age two)', m: [
+        ['recovery', 'Recovery rate for children treated for acute malnutrition (Sphere standard is above 75%)', 'R'],
+        ['default_rate', 'Default rate (children who drop out of treatment)', 'B'],
+        ['growth', 'Enrolled children weighed and measured on schedule, and the share gaining adequately', 'A']] },
+      wash: { name: 'Safe water and sanitation', m: [
+        ['water_working', 'Water points or filters still working (or uptime), with the method stated', 'R'],
+        ['monitoring', 'How often points are checked and how fast repairs happen', 'B'],
+        ['water_quality', 'Water quality test results (for example coliform or E. coli)', 'B']] },
+      medical: { name: 'Medical missions and clinics', m: [
+        ['patients_treated', 'Patients treated or procedures performed', 'R'],
+        ['followup', 'Share of patients followed up at 30 days or 6 months', 'B'],
+        ['local_trained', 'Local clinicians trained or mentored', 'B']] },
+      microfinance: { name: 'Microloans and savings', m: [
+        ['par30', 'Portfolio at risk over 30 days', 'R'],
+        ['repayment', 'Loan repayment rate', 'R'],
+        ['active_clients', 'Borrowers or savers still active after 12 months', 'B']] },
+      livelihoods: { name: 'Livelihoods and job creation', m: [
+        ['still_working', 'Participants running a business or employed after 12 months', 'R'],
+        ['income_change', 'Change in household income from baseline', 'B'],
+        ['completion', 'Participants completing training or coaching', 'B']] },
+      ece: { name: 'Early childhood and basic education', m: [
+        ['reading', 'Children tested at start and end of year on a simple reading assessment', 'R'],
+        ['attendance', 'Average attendance rate, reported separately for girls', 'B'],
+        ['advancing', 'Students returning or advancing the next year', 'B']] },
+      orphan: { name: 'Orphan care and family strengthening', m: [
+        ['family_care', 'Children placed in or kept in family-based care', 'R'],
+        ['permanency', 'Share of reunified or preserved families still together after 12 months', 'A'],
+        ['cost_child', 'Cost per child compared with residential care', 'B']] },
+      homeless: { name: 'Homeless shelters and housing', m: [
+        ['exits_housing', 'Guests who exit to permanent housing', 'R'],
+        ['housing_kept', 'Share still housed 12 months later', 'R'],
+        ['graduates', 'Program graduates, with the number who entered', 'B']] },
+      addiction: { name: 'Addiction recovery and prison reentry', m: [
+        ['completion', 'Completion rate (intakes to graduates)', 'R'],
+        ['sobriety', 'Graduates sober at 12 months, and how many were reached', 'R'],
+        ['return', 'Employment, return to treatment, or return to custody against a comparison', 'B']] },
+      trafficking: { name: 'Anti-trafficking', m: [
+        ['prevalence', 'Prevalence of trafficking in the area before and after, independently measured', 'R'],
+        ['safe_housing', 'Survivors in safe, stable housing at 6 and 12 months', 'A'],
+        ['outcome_tool', 'Survivor progress on a standard outcome tool', 'B']] },
+      disaster: { name: 'Disaster relief', m: [
+        ['assisted', 'People or households assisted', 'R'],
+        ['rebuilt', 'Homes repaired or rebuilt', 'B'],
+        ['response_time', 'Days from the disaster to first aid', 'B']] },
+      evangelism: { name: 'Evangelism and discipleship', m: [
+        ['followed_up', 'New believers followed up in discipleship, not only decisions', 'R'],
+        ['trained', 'Believers trained to share their faith or start a community', 'B'],
+        ['communities', 'New faith communities started', 'B']] },
+      pastor_training: { name: 'Pastor and leader training', m: [
+        ['graduates', 'Pastors and leaders who graduated, and how many enrolled', 'R'],
+        ['trainers', 'Trainers multiplied (graduates who now train others)', 'B'],
+        ['still_leading', 'Graduates still leading a church after one to two years', 'A']] },
+      church_planting: { name: 'Church planting', m: [
+        ['survival', 'Plants still operating at four years', 'R'],
+        ['daughter', 'Plants that started a daughter church within five years', 'B'],
+        ['self_sufficient', 'Plants financially self-sufficient', 'B']] },
+      bible: { name: 'Bible translation and Scripture', m: [
+        ['languages', 'Languages with active translation work', 'R'],
+        ['completed', 'Translations completed or launched (New Testament or full Bible)', 'R'],
+        ['national_led', 'Share of the work led by national translators', 'B']] },
+      schools: { name: 'Christian schools and colleges', m: [
+        ['graduation', 'Graduation rate', 'R'],
+        ['retention', 'Retention or persistence to the next year', 'B'],
+        ['after', 'Share of graduates in college, work or ministry afterward', 'B']] },
+      mentoring: { name: 'Youth mentoring and ministry', m: [
+        ['match_length', 'Average length of mentoring relationships', 'R'],
+        ['improvement', 'Improvement from baseline to follow-up on youth outcomes', 'B'],
+        ['kids_known', 'Young people known by name by a leader', 'B']] },
+      pregnancy: { name: 'Pregnancy and family support', m: [
+        ['education', 'Clients completing prenatal or parenting education', 'R'],
+        ['connected', 'Clients still connected to support after six months', 'A'],
+        ['satisfaction', 'Client satisfaction', 'B']] },
+      food: { name: 'Food and hunger relief', m: [
+        ['cost_meal', 'Cost per meal', 'R'],
+        ['fresh', 'Share of fresh or healthy food', 'B'],
+        ['food_secure', 'Households reporting improved food security', 'A']] }
+    };
+    const TIER = { R: 'Key metric', B: 'Bonus', A: 'Ask the ministry' };
+    const catTags = (catData && catData.tags) || {}, catRes = (catData && catData.research) || {};
+    function proofHtml(org) {
+      const t = catTags[String(org.ein)]; if (!t || !PROOF[t.cat]) return '';
+      const P = PROOF[t.cat], r = catRes[String(org.ein)] || {};
+      let have = 0, keyHave = 0, keyN = 0;
+      const rows = P.m.map(([id, label, tier]) => {
+        const x = r[id]; if (x) have++;
+        if (tier === 'R') { keyN++; if (x) keyHave++; }
+        return '<li><span class="proof-tier proof-' + tier + '">' + TIER[tier] + '</span><b>' + esc(label) + '</b><br>' + (x ? esc(x.v) + (x.year ? ' (' + esc(x.year) + ')' : '') + (x.url ? ' <a href="' + esc(x.url) + '" target="_blank" rel="noopener">source</a>' : '') : '<span class="proof-na">Not published by the organization</span>') + '</li>';
+      }).join('');
+      return '<div class="back-sec"><h3>Proof it works: ' + esc(P.name) + '</h3><ul class="proof-list">' + rows + '</ul><p class="unavailable-note">' + keyHave + ' of ' + keyN + ' key metrics and ' + have + ' of 3 in all reported. Category is suggested from the organization\'s own descriptions, so check it fits. Published numbers usually cover people who finished a program, so ask how many started.</p></div>';
+    }
+
     let shownCount = 60;          // cards rendered; "Show more" raises it
     const PAGE = 60;
     const showAllBox = document.getElementById('show-all-orgs');
@@ -187,6 +286,17 @@ Promise.all([
           ? `<div class="back-sec"><p class="unavailable-note">No Form 990 found in the IRS electronic filing archive. Churches and many religious ministries are not required to file one, so detailed spending figures are not public for this organization.</p></div>`
           : `<div class="back-sec"><p class="unavailable-note">This organization's latest Form 990 could not be read, so spending details are not shown.</p></div>`;
       }
+      // Where it works and who it serves
+      if (d.scope || d.regions || d.pops) {
+        const rl = { sub_saharan_africa: 'Sub-Saharan Africa', middle_east_north_africa: 'Middle East and North Africa', south_asia: 'South Asia', east_asia: 'East Asia', southeast_asia: 'Southeast Asia', central_asia_caucasus: 'Central Asia and Caucasus', europe: 'Europe', latin_america: 'Latin America', caribbean: 'Caribbean', oceania: 'Oceania and Pacific' };
+        const pl = { children_youth: 'Children and youth', orphans_vulnerable_children: 'Orphans and vulnerable children', women_girls: 'Women and girls', families: 'Families', refugees_immigrants: 'Refugees and immigrants', homeless: 'People experiencing homelessness', low_income: 'People in poverty', incarcerated: 'Prisoners and re-entry', veterans: 'Veterans and military', seniors: 'Seniors', disabilities: 'People with disabilities', addiction_recovery: 'People in addiction recovery', trafficking_abuse: 'Trafficking and abuse survivors', unreached_peoples: 'Unreached peoples', pastors_leaders: 'Pastors and church leaders', college_students: 'College students', native_american: 'Native and indigenous peoples' };
+        const rows = [];
+        const where = d.regions && d.regions.length ? d.regions.map(r => rl[r] || r).join(', ') + (d.countries && d.countries.length ? ' (' + d.countries.map(esc).join(', ') + ')' : '')
+          : (d.scope === 'international' ? 'International, region not stated' : (d.scope === 'us' ? 'United States' + (org.state ? ' (based in ' + esc(org.state) + ')' : '') : ''));
+        if (where) rows.push(tile('Where it works', where));
+        if (d.pops && d.pops.length) rows.push(tile('Who it serves', d.pops.map(p => pl[p] || p).join(', ')));
+        if (rows.length) h += `<div class="back-sec"><h3>Where and who</h3><div class="dt-grid">${rows.join('')}</div><p class="unavailable-note">Read from the organization's own mission and program descriptions. If it does not say, it is left blank.</p></div>`;
+      }
       // Scorecard: how efficient with money, and how many people reached per dollar
       {
         const cl = esc(tagLabel[org.cause] || org.cause);
@@ -287,7 +397,7 @@ Promise.all([
       if (card.dataset.filled) return;
       card.dataset.filled = '1';
       const org = card._org, slot = card.querySelector('.detail-slot');
-      const done = d => { slot.innerHTML = detailHtml(d, org) + impactBack(org) + linksHtml(org, d); };
+      const done = d => { slot.innerHTML = proofHtml(org) + detailHtml(d, org) + impactBack(org) + linksHtml(org, d); };
       if (!org.ein) { done(null); return; }
       loadShard(org.ein).then(done);
     }
@@ -315,12 +425,12 @@ Promise.all([
         <div class="flip-card-inner">
           <div class="flip-card-front">
             <div class="card-header-row">${tag}${chip}${ecfaChip}<button class="flip-btn" aria-label="Show details">ⓘ</button></div>
-            <h2>${org.name}</h2>${body}
+            <h2>${org.name}</h2>${body}<button class="sl-btn" type="button">+ Shortlist</button>
           </div>
           <div class="flip-card-back">
             <div class="card-header-row">${tag}${confBadge(org)}<button class="flip-btn" aria-label="Back to summary">✕</button></div>
             <h2>${org.name}</h2>
-            <div class="back-body">${backBase(org)}<div class="detail-slot"><p class="unavailable-note">Loading filing details…</p></div></div>
+            <button class="sl-btn" type="button">+ Shortlist</button><div class="back-body">${backBase(org)}<div class="detail-slot"><p class="unavailable-note">Loading filing details…</p></div></div>
           </div>
         </div>`;
       return card;
@@ -351,14 +461,29 @@ Promise.all([
         if (hideEstimates && org.data_available !== false && org.confidence === 'low') return false;
         if (christianOnly && !org.is_christian) return false;
         if (currentCause !== 'all' && org.cause !== currentCause) return false;
+        if (catFilter !== 'all') { const t = catTags[String(org.ein)]; if (!t || t.cat !== catFilter) return false; }
+        if (ecfaOnly && !org.ecfa) return false;
+        if (countryFilter && !(org.ctry && org.ctry.indexOf(countryFilter) !== -1)) return false;
+        if (regionFilter === 'us' && (org.intl || (org.reg && org.reg.length))) return false;
+        if (regionFilter === 'intl' && !org.intl) return false;
+        if (regionFilter !== 'all' && regionFilter !== 'us' && regionFilter !== 'intl' && !(org.reg && org.reg.indexOf(regionFilter) !== -1)) return false;
+        if (popFilter !== 'all' && !(org.pop && org.pop.indexOf(popFilter) !== -1)) return false;
+        if (minSpend && !((org.annual_expenses_usd || 0) >= minSpend)) return false;
         if (currentSearch && !org.name.toLowerCase().includes(currentSearch)) return false;
         return true;
       });
 
+      if (window.__wmStatus) window.__wmStatus(filtered.length);
       const nm = (a, b) => (a.name || '').localeCompare(b.name || '');
       const hi = o => hasImpact(o);
       filtered.sort((a, b) => {
         if (sortMode === 'name') return nm(a, b);
+        if (sortMode === 'proof') {
+          const pa = Object.keys(catRes[String(a.ein)] || {}).length, pb = Object.keys(catRes[String(b.ein)] || {}).length;
+          if (pa !== pb) return pb - pa;
+          const ea = a.eff_pct == null ? -1 : a.eff_pct, eb = b.eff_pct == null ? -1 : b.eff_pct;
+          return eb - ea || nm(a, b);
+        }
         if (sortMode === 'ncf') {
           const ra = a.ncf_rank || 1e9, rb = b.ncf_rank || 1e9;
           return ra - rb || nm(a, b);
@@ -397,6 +522,69 @@ Promise.all([
     // ── Init ─────────────────────────────────────────────
     buildCauseTiles();
     display(100);
+
+    // ── Shortlist ────────────────────────────────────────
+    (function initShortlist() {
+      const panel = document.getElementById('sl-panel');
+      if (!panel) return;
+      const body = document.getElementById('sl-body'), totalEl = document.getElementById('sl-total'), budgetIn = document.getElementById('sl-budget'), countEl = document.getElementById('sl-count');
+      let sl = {}, budget = 500000;
+      try { sl = JSON.parse(localStorage.getItem('gi_shortlist') || '{}') || {}; budget = Number(localStorage.getItem('gi_budget')) || 500000; } catch (e) { sl = {}; }
+      budgetIn.value = budget;
+      const key = o => String(o.ein || o.name);
+      const save = () => { try { localStorage.setItem('gi_shortlist', JSON.stringify(sl)); localStorage.setItem('gi_budget', String(budget)); } catch (e) {} };
+      const fmt = n => '$' + Math.round(n).toLocaleString();
+
+      function syncButtons() {
+        list.querySelectorAll('.flip-card').forEach(c => {
+          const on = !!(c._org && sl[key(c._org)]);
+          c.querySelectorAll('.sl-btn').forEach(b => { b.textContent = on ? '✓ On shortlist' : '+ Shortlist'; b.classList.toggle('on', on); });
+        });
+      }
+      function render() {
+        const ks = Object.keys(sl);
+        countEl.textContent = ks.length;
+        panel.classList.toggle('empty', !ks.length);
+        body.innerHTML = '';
+        let tot = 0;
+        ks.forEach(k => {
+          const r = sl[k]; tot += Number(r.amt) || 0;
+          const row = document.createElement('div'); row.className = 'sl-row';
+          const meta = [r.cause ? (tagLabel[r.cause] || r.cause).replace(/<[^>]*>/g, '') : '', r.ncf_rank ? 'NCF #' + r.ncf_rank.toLocaleString() : '', r.eff_pct != null ? 'program share better than ' + r.eff_pct + '%' : '', r.ecfa ? 'ECFA' : ''].filter(Boolean).join(' · ');
+          row.innerHTML = '<div class="sl-name"><b>' + esc(r.name) + '</b><span>' + esc(meta) + '</span></div>' +
+            '<label class="sl-amt">$<input type="number" min="0" step="1000" value="' + (Number(r.amt) || 0) + '" data-k="' + esc(k) + '"></label>' +
+            '<button class="sl-x" type="button" data-k="' + esc(k) + '" aria-label="Remove">✕</button>';
+          body.appendChild(row);
+        });
+        const left = budget - tot;
+        totalEl.textContent = fmt(tot) + ' of ' + fmt(budget) + (left >= 0 ? ' (' + fmt(left) + ' left)' : ' (' + fmt(-left) + ' over)');
+        totalEl.classList.toggle('over', left < 0);
+        syncButtons();
+      }
+      list.addEventListener('click', e => {
+        const b = e.target.closest('.sl-btn'); if (!b) return;
+        const o = b.closest('.flip-card')._org, k = key(o);
+        if (sl[k]) delete sl[k];
+        else sl[k] = { name: tidy ? tidy(o.name) : o.name, ein: o.ein || '', cause: o.cause || '', ncf_rank: o.ncf_rank || null, eff_pct: o.eff_pct == null ? null : o.eff_pct, ecfa: !!o.ecfa, expenses: o.annual_expenses_usd || null, state: o.state || '', amt: 0 };
+        save(); render();
+      });
+      body.addEventListener('input', e => { const i = e.target.closest('input[data-k]'); if (!i) return; sl[i.dataset.k].amt = Number(i.value) || 0; save(); render2(); });
+      function render2() { let tot = 0; Object.keys(sl).forEach(k => { tot += Number(sl[k].amt) || 0; }); const left = budget - tot; totalEl.textContent = fmt(tot) + ' of ' + fmt(budget) + (left >= 0 ? ' (' + fmt(left) + ' left)' : ' (' + fmt(-left) + ' over)'); totalEl.classList.toggle('over', left < 0); }
+      body.addEventListener('click', e => { const x = e.target.closest('.sl-x'); if (!x) return; delete sl[x.dataset.k]; save(); render(); });
+      budgetIn.addEventListener('input', () => { budget = Number(budgetIn.value) || 0; save(); render2(); });
+      document.getElementById('sl-even').addEventListener('click', () => { const ks = Object.keys(sl); if (!ks.length) return; const each = Math.floor(budget / ks.length / 1000) * 1000 || Math.floor(budget / ks.length); ks.forEach(k => { sl[k].amt = each; }); save(); render(); });
+      document.getElementById('sl-clear').addEventListener('click', () => { sl = {}; save(); render(); });
+      document.getElementById('sl-csv').addEventListener('click', () => {
+        const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+        const rows = [['Organization', 'EIN', 'Cause', 'Impact category', 'Proof metric 1', 'Proof metric 2', 'Proof metric 3', 'NCF rank', 'Program share percentile', 'ECFA member', 'Annual expenses', 'Planned gift']];
+        Object.keys(sl).forEach(k => { const r = sl[k]; const pt = catTags[String(r.ein)], PP = pt && PROOF[pt.cat], rr = catRes[String(r.ein)] || {}; rows.push([r.name, r.ein, r.cause, PP ? PP.name : '', ...[0, 1, 2].map(i => PP ? (rr[PP.m[i][0]] ? rr[PP.m[i][0]].v : 'Ask: ' + PP.m[i][1]) : ''), r.ncf_rank || '', r.eff_pct == null ? '' : r.eff_pct, r.ecfa ? 'Yes' : '', r.expenses || '', r.amt || 0]); });
+        const blob = new Blob([rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'giving-shortlist.csv'; document.body.appendChild(a); a.click(); a.remove();
+      });
+      document.getElementById('sl-toggle').addEventListener('click', () => panel.classList.toggle('open'));
+      new MutationObserver(syncButtons).observe(list, { childList: true });
+      render();
+    })();
 
     // Flip cards (front summary / back detail)
     list.addEventListener('click', e => {
@@ -437,6 +625,135 @@ Promise.all([
       buildCauseTiles();
       display(Number(input.value));
     });
+
+    // ── World map ────────────────────────────────────────
+    (async function initMap() {
+      const svg = document.getElementById('wm-svg');
+      if (!svg) return;
+      let map;
+      try { map = await (await fetch('worldmap.json')).json(); } catch (e) { document.getElementById('world-map-block').hidden = true; return; }
+      const REG = { sub_saharan_africa: 'Sub-Saharan Africa', middle_east_north_africa: 'Middle East and North Africa', south_asia: 'South Asia', east_asia: 'East Asia', southeast_asia: 'Southeast Asia', central_asia_caucasus: 'Central Asia and Caucasus', europe: 'Europe', latin_america: 'Latin America', caribbean: 'Caribbean', oceania: 'Oceania and Pacific', us: 'United States' };
+      const tip = document.getElementById('wm-tip'), stage = svg.parentElement, status = document.getElementById('wm-status');
+      const regSel = document.getElementById('region-filter');
+      const isNcf = o => !o.pass_through && (showAll || o.ncf);
+      const NS = 'http://www.w3.org/2000/svg';
+      let selTerm = '', selReg = '';
+
+      // how many (NCF) organizations name each country and each region
+      function counts() {
+        const c = {}, r = {};
+        orgs.forEach(o => {
+          if (!isNcf(o)) return;
+          (o.ctry || []).forEach(t => { c[t] = (c[t] || 0) + 1; });
+          (o.reg || []).forEach(t => { r[t] = (r[t] || 0) + 1; });
+          if (!o.intl && !(o.reg && o.reg.length)) r.us = (r.us || 0) + 1;
+        });
+        return { c, r };
+      }
+      let cnt = counts();
+      const level = n => n >= 60 ? 4 : n >= 20 ? 3 : n >= 6 ? 2 : n >= 1 ? 1 : 0;
+
+      const sea = document.createElementNS(NS, 'path'); sea.setAttribute('d', map.sphere); sea.setAttribute('class', 'wm-sea'); svg.appendChild(sea);
+      const paths = map.c.map(c => {
+        const p = document.createElementNS(NS, 'path'); p.setAttribute('d', c.d); p.setAttribute('class', 'wm-c');
+        p._c = c; svg.appendChild(p); return p;
+      });
+
+      function paint() {
+        paths.forEach(p => {
+          const c = p._c, n = c.t ? (cnt.c[c.t] || 0) : (c.r === 'us' ? (cnt.r.us || 0) : 0);
+          let cls = 'wm-c';
+          if (c.r === 'us') cls += ' l' + Math.max(1, level(n)) + ' has';
+          else if (c.t && n) cls += ' l' + level(n) + ' has';
+          else if (c.r) cls += ' reg has';
+          if (selTerm && c.t === selTerm) cls += ' sel';
+          else if (selReg && c.r === selReg && !selTerm) cls += ' selreg';
+          p.setAttribute('class', cls);
+        });
+        document.querySelectorAll('.wm-chip').forEach(b => b.classList.toggle('on', b.dataset.r === selReg && !selTerm));
+      }
+
+      function apply(term, reg) {
+        selTerm = term; selReg = reg;
+        countryFilter = term;
+        regionFilter = term ? 'all' : (reg || 'all');
+        if (regSel) regSel.value = regionFilter === 'all' ? 'all' : (regSel.querySelector('option[value="' + regionFilter + '"]') ? regionFilter : 'all');
+        shownCount = PAGE;
+        paint();
+        display(Number(input.value));
+      }
+      window.__wmStatus = function (n) {
+        if (!selTerm && !selReg) { status.hidden = true; return; }
+        const label = selTerm ? (map.c.find(c => c.t === selTerm) || {}).n || selTerm : REG[selReg];
+        status.hidden = false;
+        status.innerHTML = '';
+        const t = document.createElement('span');
+        t.textContent = n.toLocaleString() + ' organization' + (n === 1 ? '' : 's') + (selReg === 'us' && !selTerm ? ' based in the United States with no international region named' : ' working in ' + label);
+        const b = document.createElement('button'); b.textContent = 'Clear'; b.addEventListener('click', () => apply('', ''));
+        status.appendChild(t); status.appendChild(b);
+      };
+
+      // hover + click
+      paths.forEach(p => {
+        p.addEventListener('mousemove', e => {
+          const c = p._c, n = c.t ? (cnt.c[c.t] || 0) : (c.r === 'us' ? (cnt.r.us || 0) : null);
+          p.classList.add('hov');
+          const reg = c.r ? REG[c.r] : '';
+          tip.innerHTML = '<b>' + esc(c.n) + '</b>' + (reg && c.r !== 'us' ? '<br>' + esc(reg) : '') + (n != null ? '<br>' + n.toLocaleString() + ' organization' + (n === 1 ? '' : 's') + (c.r === 'us' ? ' (US only)' : '') : (c.r ? '<br>Click to see the region' : '<br>No organizations tagged'));
+          const r = stage.getBoundingClientRect();
+          tip.hidden = false;
+          tip.style.left = Math.min(e.clientX - r.left + 14, r.width - tip.offsetWidth - 6) + 'px';
+          tip.style.top = (e.clientY - r.top + 14) + 'px';
+        });
+        p.addEventListener('mouseleave', () => { p.classList.remove('hov'); tip.hidden = true; });
+        p.addEventListener('click', () => {
+          const c = p._c;
+          if (c.r === 'us') { apply('', selReg === 'us' ? '' : 'us'); return; }
+          if (c.t && (cnt.c[c.t] || 0) > 0) { apply(selTerm === c.t ? '' : c.t, c.r); return; }
+          if (c.r) apply('', selReg === c.r ? '' : c.r);
+        });
+      });
+
+      // region chips
+      const chips = document.getElementById('wm-regions');
+      Object.keys(REG).forEach(k => {
+        const b = document.createElement('button'); b.className = 'wm-chip'; b.dataset.r = k;
+        b.innerHTML = esc(REG[k]) + '<span class="n">' + (cnt.r[k] || 0).toLocaleString() + '</span>';
+        b.addEventListener('click', () => apply('', selReg === k && !selTerm ? '' : k));
+        chips.appendChild(b);
+      });
+
+      // search: country or region
+      const dl = document.getElementById('wm-places');
+      const options = [];
+      Object.keys(REG).forEach(k => options.push({ label: REG[k], term: '', reg: k }));
+      map.c.filter(c => c.t).forEach(c => options.push({ label: c.n, term: c.t, reg: c.r }));
+      options.sort((a, b) => a.label.localeCompare(b.label)).forEach(o => { const op = document.createElement('option'); op.value = o.label; dl.appendChild(op); });
+      const sIn = document.getElementById('wm-search');
+      function pick() {
+        const q = sIn.value.trim().toLowerCase();
+        if (!q) return;
+        const hit = options.find(o => o.label.toLowerCase() === q) || options.find(o => o.label.toLowerCase().startsWith(q)) || options.find(o => o.label.toLowerCase().includes(q));
+        if (hit) apply(hit.term, hit.reg);
+      }
+      sIn.addEventListener('change', pick);
+      sIn.addEventListener('keydown', e => { if (e.key === 'Enter') pick(); });
+
+      // keep the shading in step when the non-NCF toggle changes the list
+      showAllBox.addEventListener('change', () => { setTimeout(() => { cnt = counts(); paint(); }, 600); });
+      // the region dropdown clears any country chosen on the map
+      if (regSel) regSel.addEventListener('change', () => { selTerm = ''; selReg = (regSel.value === 'all' || regSel.value === 'intl') ? '' : regSel.value; paint(); });
+      paint();
+    })();
+
+    // Where / who / size filters
+    [['region-filter', v => { regionFilter = v; countryFilter = ''; }], ['pop-filter', v => { popFilter = v; }], ['size-filter', v => { minSpend = Number(v); }], ['cat-filter', v => { catFilter = v; }]].forEach(([id, set]) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', e => { set(e.target.value); shownCount = PAGE; display(Number(input.value)); });
+    });
+
+    const ecfaBox = document.getElementById('ecfa-only');
+    if (ecfaBox) ecfaBox.addEventListener('change', () => { ecfaOnly = ecfaBox.checked; shownCount = PAGE; display(Number(input.value)); });
 
     // Sort
     document.getElementById('sort-by').addEventListener('change', e => {
