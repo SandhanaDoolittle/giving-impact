@@ -853,3 +853,5 @@ body {
 .proof-R { background: var(--forest); color: #fff; }
 .proof-B { background: rgba(44,85,64,.15); color: var(--forest); }
 .proof-A { background: rgba(0,0,0,.08); color: #555; }
+.wm-svg .wm-circle { fill: rgba(232,163,61,0.10); stroke: #E8A33D; stroke-width: 2; stroke-dasharray: 7 5; pointer-events: none; }
+.wm-circle-opt { display: block; margin-top: 10px; font-size: 13px; color: var(--text-soft); cursor: pointer; }

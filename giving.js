@@ -675,6 +675,14 @@ Promise.all([
         p._c = c; svg.appendChild(p); return p;
       });
 
+      let circleOn = false;
+      let circlePath = null;
+      if (map.circle) {
+        circlePath = document.createElementNS(NS, 'path'); circlePath.setAttribute('d', map.circle); circlePath.setAttribute('class', 'wm-circle'); circlePath.style.display = 'none'; svg.appendChild(circlePath);
+      }
+      const circleBox = document.getElementById('wm-circle-toggle');
+      if (circleBox) { if (!circlePath) circleBox.closest('label').hidden = true; else circleBox.addEventListener('change', () => { circlePath.style.display = circleBox.checked ? '' : 'none'; const n = document.getElementById('wm-circle-note'); if (n) n.hidden = !circleBox.checked; }); }
+
       function paint() {
         paths.forEach(p => {
           const c = p._c, n = c.t ? (cnt.c[c.t] || 0) : (c.r === 'us' ? (cnt.r.us || 0) : 0);
